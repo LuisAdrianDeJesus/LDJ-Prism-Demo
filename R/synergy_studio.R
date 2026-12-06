@@ -309,10 +309,28 @@ ldj_synergy_ui <- function(id) {
         shiny::numericInput(ns("cutoff"),"Umbral descriptivo en puntos porcentuales",10,min=.1,max=100),
         shiny::selectInput(ns("unit"),"Unidad de presentación",c("nM","uM","mM","M")),
         shiny::helpText("La clasificación describe un exceso frente a la referencia. Loewe nativo es descriptivo. Su inferencia permanece ND. ZIP permanece experimental."),
-        shiny::tags$details(shiny::tags$summary("Figure Studio"),
+        shiny::div(class = "ldj-gallery-entry",
+          shiny::tags$button(id = ns("gallery_toggle"), type = "button",
+            class = "btn btn-primary ldj-gallery-toggle",
+            `aria-controls` = ns("figure_studio"), `aria-expanded` = "false",
+            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.open=!d.open;}", ns("figure_studio")),
+            shiny::icon("th"), paste0(" Ver ", length(ldj_synergy_gallery()), " gráficos y paneles")),
+          shiny::tags$p(class = "ldj-gallery-hint",
+            "Superficie 3D, isobolas, mapas, raincloud, Pareto y más. Abre la galería para explorar o personalizar.")),
+        shiny::tags$details(id = ns("figure_studio"), class = "ldj-gallery-details",
+          ontoggle = sprintf("var b=document.getElementById('%s'); if(b){b.setAttribute('aria-expanded',String(this.open));}", ns("gallery_toggle")),
+          shiny::tags$summary("Figure Studio · configuración de gráficos"),
+          shiny::tags$details(class = "ldj-gallery-catalog", open = NA,
+            shiny::tags$summary(paste0("Catálogo de ", length(ldj_synergy_gallery()), " gráficos disponibles")),
+            shiny::tags$ul(lapply(ldj_synergy_gallery(), function(g)
+              shiny::tags$li(shiny::tags$strong(g[[1L]]), " — ", g[[3L]])))),
+          shiny::conditionalPanel("input.template !== 'custom'", ns = ns,
+            shiny::helpText("Puedes explorar el catálogo sin cambiar la plantilla actual. Para elegir los gráficos de tu figura, abre una composición personalizada."),
+            shiny::actionButton(ns("gallery_customize"), "Crear composición personalizada", icon = shiny::icon("th-large"))),
           shiny::conditionalPanel("input.template === 'custom'", ns = ns,
             shiny::selectizeInput(ns("gallery_types"), "Gráficos en orden (máximo 12)",
-              stats::setNames(names(ldj_synergy_gallery()), vapply(ldj_synergy_gallery(), `[[`, "", 1L)),
+              stats::setNames(names(ldj_synergy_gallery()), vapply(ldj_synergy_gallery(), function(g)
+                if (identical(g[[2L]], "Interaction surface")) "Superficie de interacción (3D Response Surface)" else g[[1L]], "")),
               selected = c("observed", "bubble", "conditional_a", "dumbbell"), multiple = TRUE,
               options = list(maxItems = 12)),
             shiny::textInput(ns("gallery_sequence"), "Secuencia de identificadores (permite duplicados)", "",
@@ -412,6 +430,14 @@ ldj_synergy_ui <- function(id) {
           .ldj-synergy .html-widget-output { max-width:100%; }
           .ldj-synergy .nav-tabs { display:flex; flex-wrap:wrap; }
           .ldj-synergy .nav-tabs a { white-space:normal; }
+          .ldj-gallery-entry { margin:12px 0 10px; padding:12px; background:#eef5f8; border:1px solid #b9d0db; border-radius:8px; }
+          .ldj-gallery-toggle { font-weight:600; white-space:normal; max-width:100%; min-height:44px; text-align:left; }
+          .ldj-gallery-hint { margin:8px 0 0; font-size:13px; color:#344054; }
+          .ldj-gallery-details { margin-bottom:12px; }
+          .ldj-gallery-details > summary, .ldj-gallery-catalog > summary { cursor:pointer; font-weight:600; padding:8px 0; }
+          .ldj-gallery-catalog ul { padding-left:22px; margin-bottom:12px; }
+          .ldj-gallery-catalog li { margin:5px 0; }
+          @media(max-width:767px) { .ldj-gallery-toggle { width:100%; } }
           .ldj-preview { box-sizing:border-box; width:100%; max-width:100%; overflow:auto; min-width:0; max-height:78vh; background:#eef1f5; padding:8px; }
           .ldj-preview:fullscreen { max-height:none; width:100%; height:100%; }
           .ldj-preview .shiny-plot-output { width:100% !important; min-width:0; }
@@ -521,6 +547,9 @@ ldj_synergy_ui <- function(id) {
 
 ldj_synergy_server <- function(id,appearance,figure_size) {
   shiny::moduleServer(id,function(input,output,session) {
+    shiny::observeEvent(input$gallery_customize, {
+      shiny::updateSelectInput(session, "template", selected = "custom")
+    }, ignoreInit = TRUE)
     teaching <- ldj_didactic_matrix()
     teaching_benefit <- function(d) {
       keys <- d[c("dose_A","dose_B","unit_A","unit_B","compound_A","compound_B","experiment_id")]
