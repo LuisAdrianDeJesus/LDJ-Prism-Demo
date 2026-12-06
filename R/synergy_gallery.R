@@ -156,7 +156,8 @@ ldj_synergy_surface <- function(x, y, z, theta = 38, phi = 28, perspective = 0, 
   }))
   faces <- do.call(rbind, unlist(faces, recursive = FALSE))
   corners <- index[cbind(c(1L, length(x), length(x), 1L, 1L), c(1L, 1L, length(y), length(y), 1L))]
-  z_range <- range(c(0, values$z), na.rm = TRUE)
+  z_range <- range(c(0, values$z[is.finite(values$z)]))
+  if (diff(z_range) == 0) z_range <- c(0, 1)
   axis <- function(name, ticks, x, y, z) {
     cbind(project(x, y, z), axis = name, tick = ticks)
   }
