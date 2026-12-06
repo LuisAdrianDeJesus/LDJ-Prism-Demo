@@ -333,8 +333,8 @@ ldj_synergy_ui <- function(id) {
           shiny::tags$button(id = ns("gallery_toggle"), type = "button",
             class = "btn btn-primary ldj-gallery-toggle",
             `aria-controls` = ns("gallery_more"), `aria-expanded` = "false",
-            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.hidden=!d.hidden; this.setAttribute('aria-expanded',String(!d.hidden));}", ns("gallery_more")),
-            shiny::icon("th"), paste0(" Ver ", length(catalog), " gráficos y paneles")),
+            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.hidden=!d.hidden; this.setAttribute('aria-expanded',String(!d.hidden)); this.querySelector('.ldj-gallery-toggle-label').textContent=d.hidden?' Ver %d gráficos y paneles':' Mostrar solo destacados';}", ns("gallery_more"), length(catalog)),
+            shiny::icon("th"), shiny::tags$span(class = "ldj-gallery-toggle-label", paste0(" Ver ", length(catalog), " gráficos y paneles"))),
           shiny::tags$p(class = "ldj-gallery-hint",
             "Toca un gráfico para agregarlo a tu composición personalizada. Los ajustes de la plantilla anterior se conservan."),
           shiny::div(class = "ldj-gallery-grid", lapply(featured, gallery_card)),
@@ -597,6 +597,10 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
         return()
       }
       if (key %in% unname(instances)) {
+        if (!identical(input$template, "custom") && nzchar(trimws(input$panel_order %||% ""))) {
+          shiny::showNotification("Hay un orden manual activo. Revísalo antes de cambiar de plantilla.", type = "warning")
+          return()
+        }
         shiny::updateSelectInput(session, "template", selected = "custom")
         shiny::showNotification("El gráfico ya está en tu composición personalizada.", type = "message")
         return()
