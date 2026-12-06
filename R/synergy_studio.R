@@ -284,6 +284,25 @@ ldj_synergy_demo <- function(size=7L,scenario="generic") {
 
 ldj_synergy_ui <- function(id) {
   ns <- shiny::NS(id)
+  catalog <- ldj_synergy_gallery()
+  featured <- c("surface", "observed", "isobole", "raincloud", "pareto", "forest")
+  short_names <- c(surface = "Superficie 3D", observed = "Heatmap", isobole = "Isobolograma",
+    raincloud = "Raincloud", pareto = "Pareto", forest = "Forest plot")
+  glyphs <- c(surface = "cube", observed = "table", isobole = "chart-line", raincloud = "chart-area",
+    pareto = "chart-line", forest = "chart-bar", mono = "chart-line", conditional_a = "chart-line",
+    conditional_b = "chart-line", interaction = "th", bubble = "braille", dumbbell = "arrows-alt-h",
+    concordance = "exchange-alt", benefit = "check-circle", observed_expected = "chart-line",
+    bland_altman = "chart-area", upset = "object-group", marginal = "th-large", contour = "layer-group",
+    ridgeline = "chart-area", distribution = "chart-bar")
+  gallery_card <- function(key) {
+    name <- if (key %in% names(short_names)) unname(short_names[key]) else catalog[[key]][[1L]]
+    shiny::actionButton(ns(paste0("gallery_add_", key)), label = shiny::tagList(
+      shiny::tags$span(class = "ldj-card-icon", shiny::icon(unname(glyphs[key]))),
+      shiny::tags$span(class = "ldj-card-name", name),
+      shiny::tags$span(class = "ldj-card-description", catalog[[key]][[3L]])),
+      class = "ldj-gallery-card", title = paste("Agregar:", catalog[[key]][[1L]]),
+      `aria-label` = paste("Agregar", catalog[[key]][[1L]], "a la composición personalizada"))
+  }
   shiny::div(class = "ldj-synergy", shiny::h3("Synergy Studio"),
     shiny::textOutput(ns("provenance")),
     shiny::tabsetPanel(id=ns("views"),selected="Clasificación",
@@ -309,12 +328,32 @@ ldj_synergy_ui <- function(id) {
         shiny::numericInput(ns("cutoff"),"Umbral descriptivo en puntos porcentuales",10,min=.1,max=100),
         shiny::selectInput(ns("unit"),"Unidad de presentación",c("nM","uM","mM","M")),
         shiny::helpText("La clasificación describe un exceso frente a la referencia. Loewe nativo es descriptivo. Su inferencia permanece ND. ZIP permanece experimental."),
-        shiny::tags$details(shiny::tags$summary("Figure Studio"),
+        shiny::div(class = "ldj-gallery-entry",
+          shiny::tags$h4("Figure Studio"),
+          shiny::tags$button(id = ns("gallery_toggle"), type = "button",
+            class = "btn btn-primary ldj-gallery-toggle",
+            `aria-controls` = ns("gallery_more"), `aria-expanded` = "false",
+            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.hidden=!d.hidden; this.setAttribute('aria-expanded',String(!d.hidden)); this.querySelector('.ldj-gallery-toggle-label').textContent=d.hidden?' Ver %d gráficos y paneles':' Mostrar solo destacados';}", ns("gallery_more"), length(catalog)),
+            shiny::icon("th"), shiny::tags$span(class = "ldj-gallery-toggle-label", paste0(" Ver ", length(catalog), " gráficos y paneles"))),
+          shiny::tags$p(class = "ldj-gallery-hint",
+            "Toca un gráfico para agregarlo a tu composición personalizada. Los ajustes de la plantilla anterior se conservan."),
+          shiny::div(class = "ldj-gallery-grid", lapply(featured, gallery_card)),
+          shiny::div(id = ns("gallery_more"), hidden = NA,
+            shiny::tags$h5("Más gráficos"),
+            shiny::div(class = "ldj-gallery-grid", lapply(setdiff(names(catalog), featured), gallery_card))),
+          shiny::textOutput(ns("gallery_selection_status")),
+          shiny::conditionalPanel("input.template !== 'custom'", ns = ns,
+            shiny::actionButton(ns("gallery_customize"), "Abrir composición personalizada", icon = shiny::icon("th-large"))),
           shiny::conditionalPanel("input.template === 'custom'", ns = ns,
-            shiny::selectizeInput(ns("gallery_types"), "Gráficos en orden (máximo 12)",
-              stats::setNames(names(ldj_synergy_gallery()), vapply(ldj_synergy_gallery(), `[[`, "", 1L)),
+            shiny::selectizeInput(ns("gallery_types"), "Gráficos seleccionados (máximo 12)",
+              stats::setNames(names(catalog), vapply(catalog, function(g)
+                if (identical(g[[2L]], "Interaction surface")) "Superficie de interacción (3D Response Surface)" else g[[1L]], "")),
               selected = c("observed", "bubble", "conditional_a", "dumbbell"), multiple = TRUE,
               options = list(maxItems = 12)),
+            shiny::helpText("El selector permite quitar gráficos. Para secuencias duplicadas o diseños manuales, usa los ajustes avanzados."))),
+        shiny::tags$details(id = ns("figure_studio"), class = "ldj-gallery-details",
+          shiny::tags$summary(class = "btn btn-default ldj-gallery-settings", shiny::icon("cog"), " Ajustes avanzados de Figure Studio"),
+          shiny::conditionalPanel("input.template === 'custom'", ns = ns,
             shiny::textInput(ns("gallery_sequence"), "Secuencia de identificadores (permite duplicados)", "",
               placeholder = "observed@mapa,bubble@serie1,bubble@serie2"),
             shiny::textInput(ns("gallery_layout"), "Matriz de diseño opcional", "",
@@ -326,6 +365,8 @@ ldj_synergy_ui <- function(id) {
           shiny::numericInput(ns("gallery_pairs"), "Pares en el dumbbell", 8, min = 1, max = 24),
           shiny::selectInput(ns("gallery_surface_z"), "Superficie · variable Z",
             c("Exceso (pp)" = "score", "Observada (%)" = "observed", "Esperada (%)" = "expected")),
+          shiny::selectInput(ns("gallery_surface_dose_scale"), "Superficie · escala de dosis",
+            c("Log10 · cero separado" = "log", "Lineal" = "linear"), selected = "log"),
           shiny::numericInput(ns("gallery_surface_theta"), "Superficie · rotación (°)", 38, min = -180, max = 180),
           shiny::numericInput(ns("gallery_surface_perspective"), "Superficie · perspectiva (0 = ortográfica)", 0, min = 0, max = .55, step = .05),
           shiny::numericInput(ns("gallery_surface_vertical"), "Superficie · altura relativa", .6, min = .2, max = 1.1, step = .05),
@@ -410,6 +451,24 @@ ldj_synergy_ui <- function(id) {
           .ldj-synergy .html-widget-output { max-width:100%; }
           .ldj-synergy .nav-tabs { display:flex; flex-wrap:wrap; }
           .ldj-synergy .nav-tabs a { white-space:normal; }
+          .ldj-gallery-entry { margin:12px 0 10px; padding:12px; background:#eef5f8; border:1px solid #b9d0db; border-radius:8px; }
+          .ldj-gallery-toggle { font-weight:600; white-space:normal; max-width:100%; min-height:44px; text-align:left; }
+          .ldj-gallery-hint { margin:8px 0 0; font-size:13px; color:#344054; }
+          .ldj-gallery-details { margin-bottom:12px; }
+          .ldj-gallery-entry h4 { margin:0 0 10px; font-weight:600; }
+          .ldj-gallery-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:8px; margin:12px 0; }
+          .ldj-gallery-entry [hidden] { display:none !important; }
+          .ldj-gallery-card { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px;
+            min-width:0; min-height:112px; white-space:normal; padding:10px 7px; background:#fff; color:#173c50;
+            border:1px solid #bacdd6; border-radius:9px; text-align:center; box-shadow:0 1px 2px rgba(23,60,80,.08); }
+          .ldj-gallery-card:hover, .ldj-gallery-card:focus { color:#0b546d; background:#e3f1f6; border-color:#176b87; }
+          .ldj-gallery-card:focus-visible, .ldj-gallery-toggle:focus-visible, .ldj-gallery-settings:focus-visible { outline:3px solid #176b87; outline-offset:2px; }
+          .ldj-card-icon { font-size:23px; line-height:1.2; }
+          .ldj-card-name { font-size:14px; font-weight:600; }
+          .ldj-card-description { font-size:11px; line-height:1.25; color:#415465; overflow-wrap:anywhere; }
+          .ldj-gallery-settings { cursor:pointer; font-weight:600; white-space:normal; margin-bottom:10px; min-height:44px; text-align:left; }
+          @media(max-width:767px) { .ldj-gallery-toggle, .ldj-gallery-settings { width:100%; } .ldj-gallery-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+          @media(max-width:340px) { .ldj-gallery-grid { grid-template-columns:1fr; } }
           .ldj-preview { box-sizing:border-box; width:100%; max-width:100%; overflow:auto; min-width:0; max-height:78vh; background:#eef1f5; padding:8px; }
           .ldj-preview:fullscreen { max-height:none; width:100%; height:100%; }
           .ldj-preview .shiny-plot-output { width:100% !important; min-width:0; }
@@ -519,6 +578,61 @@ ldj_synergy_ui <- function(id) {
 
 ldj_synergy_server <- function(id,appearance,figure_size) {
   shiny::moduleServer(id,function(input,output,session) {
+    shiny::observeEvent(input$gallery_customize, {
+      shiny::updateSelectInput(session, "template", selected = "custom")
+    }, ignoreInit = TRUE)
+    gallery_instances <- shiny::reactive({
+      ldj_synergy_gallery_sequence(input$gallery_sequence %||% "", input$gallery_types %||% character())
+    })
+    output$gallery_selection_status <- shiny::renderText({
+      instances <- tryCatch(gallery_instances(), error = function(e) NULL)
+      if (is.null(instances)) return("Revisa la secuencia manual en ajustes avanzados.")
+      if (!identical(input$template, "custom")) return("Plantilla predefinida activa · las tarjetas abren tu composición personalizada.")
+      paste0(length(instances), " de 12 paneles seleccionados.")
+    })
+    add_gallery_panel <- function(key) {
+      instances <- tryCatch(gallery_instances(), error = function(e) NULL)
+      if (is.null(instances)) {
+        shiny::showNotification("Corrige la secuencia manual antes de agregar un gráfico.", type = "warning")
+        return()
+      }
+      if (key %in% unname(instances)) {
+        if (!identical(input$template, "custom") && nzchar(trimws(input$panel_order %||% ""))) {
+          shiny::showNotification("Hay un orden manual activo. Revísalo antes de cambiar de plantilla.", type = "warning")
+          return()
+        }
+        shiny::updateSelectInput(session, "template", selected = "custom")
+        shiny::showNotification("El gráfico ya está en tu composición personalizada.", type = "message")
+        return()
+      }
+      if (length(instances) >= 12L) {
+        shiny::showNotification("Máximo 12 paneles. Retira uno antes de agregar otro.", type = "warning")
+        return()
+      }
+      if (nzchar(trimws(input$gallery_layout %||% "")) || nzchar(trimws(input$panel_order %||% ""))) {
+        shiny::showNotification("Hay un diseño u orden manual. Ajústalo en Figure Studio antes de agregar paneles desde la galería.", type = "warning")
+        return()
+      }
+      sequence <- input$gallery_sequence %||% ""
+      if (nzchar(trimws(sequence))) {
+        instance <- paste0("gallery-", key)
+        while (instance %in% names(instances)) instance <- paste0(instance, "-1")
+        if (nchar(instance) > 40L) {
+          shiny::showNotification("Revisa los identificadores de la secuencia manual.", type = "warning")
+          return()
+        }
+        shiny::updateTextInput(session, "gallery_sequence", value = paste0(sequence, ",", key, "@", instance))
+      }
+      shiny::updateSelectizeInput(session, "gallery_types", selected = unique(c(unname(instances), key)))
+      shiny::updateSelectInput(session, "template", selected = "custom")
+      shiny::showNotification(paste("Panel agregado:", ldj_synergy_gallery()[[key]][[1L]]), type = "message")
+    }
+    for (key in names(ldj_synergy_gallery())) local({
+      chart_key <- key
+      shiny::observeEvent(input[[paste0("gallery_add_", chart_key)]], {
+        add_gallery_panel(chart_key)
+      }, ignoreInit = TRUE)
+    })
     teaching <- ldj_didactic_matrix()
     teaching_benefit <- function(d) {
       keys <- d[c("dose_A","dose_B","unit_A","unit_B","compound_A","compound_B","experiment_id")]
@@ -973,7 +1087,7 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
         for (name in map_keys) styles[[key]][[paste0("map_", name)]] <- as.character(config[[name]])
       }
       if (identical(input$template, "custom")) {
-        controls <- c("gallery_surface_mesh", "gallery_surface_alpha", "gallery_surface_points", "gallery_surface_labels", "gallery_marginal_top", "gallery_marginal_right", "gallery_marginal_points", "gallery_density_height", "gallery_density_points", "gallery_density_alpha", "gallery_surface_perspective", "gallery_surface_vertical", "gallery_surface_theta", "gallery_surface_phi", "gallery_density_adjust", "gallery_isobole_effect", "gallery_isobole_window", "gallery_pairs", "gallery_surface_z", "gallery_comparator", "gallery_context", "gallery_marginal_field")
+        controls <- c("gallery_surface_dose_scale", "gallery_surface_mesh", "gallery_surface_alpha", "gallery_surface_points", "gallery_surface_labels", "gallery_marginal_top", "gallery_marginal_right", "gallery_marginal_points", "gallery_density_height", "gallery_density_points", "gallery_density_alpha", "gallery_surface_perspective", "gallery_surface_vertical", "gallery_surface_theta", "gallery_surface_phi", "gallery_density_adjust", "gallery_isobole_effect", "gallery_isobole_window", "gallery_pairs", "gallery_surface_z", "gallery_comparator", "gallery_context", "gallery_marginal_field")
         for (control in controls) {
           value <- input[[control]]
           if (!is.null(value) && length(value) == 1L) styles[[key]][[control]] <- as.character(value)
@@ -986,6 +1100,7 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
         columns = input$figure_columns, order = input$panel_order, panels = panel_overrides(),
         gallery = list(types = as.list(input$gallery_types %||% character()),
           surface_z = input$gallery_surface_z %||% "score",
+          surface_dose_scale = input$gallery_surface_dose_scale %||% "log",
           surface_mesh = input$gallery_surface_mesh %||% 0.25,
           surface_alpha = input$gallery_surface_alpha %||% 0.75,
           surface_points = input$gallery_surface_points %||% 1,
@@ -1097,6 +1212,9 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
           heights <- gallery$heights %||% ""
           stopifnot(scalar_text(sequence), scalar_text(widths), scalar_text(heights))
           surface_z <- gallery$surface_z %||% "score"
+          surface_dose_scale <- gallery$surface_dose_scale %||% "linear"
+          stopifnot(isTRUE(surface_dose_scale %in% c("linear", "log")))
+          shiny::updateSelectInput(session, "gallery_surface_dose_scale", selected = surface_dose_scale)
           surface_mesh <- gallery$surface_mesh %||% 0.25
           stopifnot(valid_number(surface_mesh, 0.05, 2))
           shiny::updateNumericInput(session, "gallery_surface_mesh", value = surface_mesh)
@@ -1577,54 +1695,65 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
             values <- matrix(NA_real_, length(x), length(y))
             field <- pref("gallery_surface_z", "score", choices = c("score", "observed", "expected"))
             values[cbind(match(grid$dose_A_M, x), match(grid$dose_B_M, y))] <- grid[[field]]
+            dose_scale <- pref("gallery_surface_dose_scale", "log", choices = c("linear", "log"))
             mesh <- ldj_synergy_surface(x, y, values,
               theta = pref("gallery_surface_theta", 38, c(-180, 180)), phi = pref("gallery_surface_phi", 28, c(5, 85)),
               perspective = pref("gallery_surface_perspective", 0, c(0, .55)),
-              vertical = pref("gallery_surface_vertical", .6, c(.2, 1.1)))
+              vertical = pref("gallery_surface_vertical", .6, c(.2, 1.1)), dose_scale = dose_scale)
             if (is.null(mesh) || is.null(mesh$faces)) return(nd("Sin rectángulos evaluables"))
             mesh$faces$face <- factor(mesh$faces$face, levels = unique(mesh$faces$face))
             ticks <- mesh$ticks
             doses <- ticks$axis != "Z"
             ticks$tick[doses] <- ldj_convert_concentration(ticks$tick[doses], "M", input$unit)
-            ticks$label <- paste(ticks$axis, format(signif(ticks$tick, 3), trim = TRUE))
+            ticks$label <- vapply(ticks$tick, function(v) format(signif(v, 3), trim = TRUE), "")
+            z_label <- switch(field, observed = "Observada (%)", expected = "Esperada (%)", "Exceso (pp)")
+            titles <- mesh$axis_titles
+            titles$label <- c(paste0("A (", input$unit, ")"), paste0("B (", input$unit, ")"), z_label)
+            score_limit <- max(1, abs(values[is.finite(values)]))
             groups <- split(seq_len(nrow(ticks)), ticks$axis)
-            limits <- c(A = suppressWarnings(as.numeric(cfg$ticks_x %||% 2)),
-              B = suppressWarnings(as.numeric(cfg$ticks_y %||% 2)), Z = 2)
+            limits <- c(A = suppressWarnings(as.numeric(cfg$ticks_x %||% 4)),
+              B = suppressWarnings(as.numeric(cfg$ticks_y %||% 4)), Z = 4)
             labels <- unlist(lapply(groups, function(idx) {
               n <- limits[as.character(ticks$axis[idx[1L]])]
               if (!is.finite(n) || n < 2) n <- 2
               thin_doses(idx, min(n, 6L))
             }), use.names = FALSE)
             labels <- ticks[labels, , drop = FALSE]
-            labels$label_v <- labels$v + ifelse(labels$axis == "Z", 1, -1) * .045 * diff(range(mesh$points$v))
-            labels$label_u <- labels$u + ifelse(labels$axis == "Z", -.10,
-              ifelse(labels$axis == "A", .045, -.045)) * diff(range(mesh$points$u))
             fill_scale <- if (field == "score")
-              ggplot2::scale_fill_gradient2(low = "#287FAE", mid = "#F5F2ED", high = "#6B1E58")
+              ggplot2::scale_fill_gradient2(low = "#287FAE", mid = "#F5F2ED", high = "#6B1E58",
+                midpoint = 0, limits = c(-score_limit, score_limit))
               else ggplot2::scale_fill_gradient(low = "#F5F2ED", high = ldj_series_colors(state, "Inhibición")[[1L]])
             if (numeric_style$surface_palette == "viridis") fill_scale <- ggplot2::scale_fill_viridis_c()
             if (numeric_style$surface_palette == "indigo") fill_scale <- if (field == "score")
-              ggplot2::scale_fill_gradient2(low = "#3A4E92", mid = "#F8F3EC", high = "#BC4C46") else
+              ggplot2::scale_fill_gradient2(low = "#3A4E92", mid = "#F8F3EC", high = "#BC4C46",
+                midpoint = 0, limits = c(-score_limit, score_limit)) else
               ggplot2::scale_fill_gradient(low = "#F8F3EC", high = "#BC4C46")
             ggplot2::ggplot() +
+              ggplot2::geom_polygon(data = mesh$floor, ggplot2::aes(u, v),
+                fill = "#F5F6F7", colour = "#AAB4BD", linewidth = .35) +
+              (if (field == "score") ggplot2::geom_path(data = mesh$zero, ggplot2::aes(u, v),
+                colour = "#536475", linewidth = .4, linetype = 3) else NULL) +
               ggplot2::geom_polygon(data = mesh$faces, ggplot2::aes(u, v, group = face, fill = fill),
                 colour = style$axis, linewidth = pref("gallery_surface_mesh", .25, c(.05, 2)),
                 alpha = pref("gallery_surface_alpha", .75, c(.15, 1))) +
-              ggplot2::geom_path(data = mesh$zero, ggplot2::aes(u, v), colour = "#536475",
-                linewidth = .5, linetype = 3) +
               ggplot2::geom_point(data = mesh$points, ggplot2::aes(u, v), colour = style$axis,
                 size = pref("gallery_surface_points", 1, c(.3, 5))) +
               ggplot2::geom_path(data = ticks, ggplot2::aes(u, v, group = axis), colour = style$axis) +
               ggplot2::geom_text(data = labels, ggplot2::aes(label_u, label_v, label = label),
                 colour = style$text, size = pref("gallery_surface_labels", 3.2, c(2, 6)),
                 vjust = .5, check_overlap = TRUE) +
+              ggplot2::geom_text(data = titles, ggplot2::aes(u, v, label = label),
+                colour = style$text, size = pref("gallery_surface_labels", 3.2, c(2, 6)), fontface = "bold") +
               fill_scale +
               ggplot2::coord_equal(clip = "off", expand = TRUE) + ggplot2::labs(title = "Superficie de interacción",
                 subtitle = paste0("A: ", grid$compound_A[1L], " / B: ", grid$compound_B[1L],
-                  " (", input$unit, ") · ", as.character(grid$context[1L])),
-                fill = switch(field, observed = "Observada (%)", expected = "Esperada (%)", "Exceso (pp)")) + theme +
+                  " · ", as.character(grid$context[1L])),
+                caption = paste(if (dose_scale == "log") "Dosis log10; cero separado." else "Dosis lineales.",
+                  "Facetas entre vértices evaluables; sin extrapolación."), fill = z_label) + theme +
               ggplot2::theme(axis.title = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
-                axis.ticks = ggplot2::element_blank(), axis.line = ggplot2::element_blank())
+                axis.ticks = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
+                panel.grid = ggplot2::element_blank(), plot.caption = ggplot2::element_text(hjust = 0, size = 7),
+                plot.margin = ggplot2::margin(6, 12, 8, 12))
           },
           isobole = {
             grid <- context_grid(pref("gallery_context", selected_context))

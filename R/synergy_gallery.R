@@ -111,16 +111,30 @@ ldj_synergy_isobole <- function(fit_a, fit_b, effect) {
 
 # Orthographic projection of complete grid faces. Missing vertices produce
 # holes. The plotted facets connect measured vertices without extrapolation.
-ldj_synergy_surface <- function(x, y, z, theta = 38, phi = 28, perspective = 0, vertical = .6) {
+ldj_synergy_surface <- function(x, y, z, theta = 38, phi = 28, perspective = 0, vertical = .6, dose_scale = "linear") {
   stopifnot(length(x) == nrow(z), length(y) == ncol(z), all(diff(x) > 0), all(diff(y) > 0))
   if (length(x) < 2L || length(y) < 2L || !any(is.finite(z))) return(NULL)
+  stopifnot(dose_scale %in% c("linear", "log"), all(is.finite(x) & x >= 0), all(is.finite(y) & y >= 0))
   theta <- theta * pi / 180
   phi <- phi * pi / 180
   values <- expand.grid(x = x, y = y)
   values$z <- as.vector(z)
   normalize <- function(v) (v - min(v)) / diff(range(v))
-  xx <- normalize(values$x) - .5
-  yy <- normalize(values$y) - .5
+  # Zero is an explicit control level, never log10(0). On log axes it
+  # occupies a separate display interval preceding the lowest positive dose.
+  position <- function(d) {
+    if (dose_scale == "linear") return(normalize(d) - .5)
+    positive <- log10(d[d > 0])
+    gap <- if (length(positive) > 1L) min(diff(positive)) else 1
+    coords <- numeric(length(d))
+    coords[d > 0] <- positive
+    coords[d == 0] <- min(positive) - gap
+    normalize(coords) - .5
+  }
+  xp <- position(x)
+  yp <- position(y)
+  xx <- xp[match(values$x, x)]
+  yy <- yp[match(values$y, y)]
   z_scale <- max(1, abs(values$z[is.finite(values$z)]))
   project <- function(x, y, z) {
     zz <- z / z_scale * vertical
@@ -142,16 +156,30 @@ ldj_synergy_surface <- function(x, y, z, theta = 38, phi = 28, perspective = 0, 
   }))
   faces <- do.call(rbind, unlist(faces, recursive = FALSE))
   corners <- index[cbind(c(1L, length(x), length(x), 1L, 1L), c(1L, 1L, length(y), length(y), 1L))]
-  z_range <- range(c(0, values$z), na.rm = TRUE)
+  z_range <- range(c(0, values$z[is.finite(values$z)]))
+  if (diff(z_range) == 0) z_range <- c(0, 1)
   axis <- function(name, ticks, x, y, z) {
     cbind(project(x, y, z), axis = name, tick = ticks)
   }
+  zticks <- sort(unique(c(z_range, 0, pretty(z_range, n = 4))))
+  zticks <- zticks[zticks >= z_range[1L] & zticks <= z_range[2L]]
   ticks <- rbind(
-    axis("A", seq(min(x), max(x), length.out = 3), c(-.5, 0, .5), -.5, z_range[1L]),
-    axis("B", seq(min(y), max(y), length.out = 3), -.5, c(-.5, 0, .5), z_range[1L]),
-    axis("Z", seq(z_range[1L], z_range[2L], length.out = 3), -.5, -.5,
-      seq(z_range[1L], z_range[2L], length.out = 3)))
+    axis("A", x, xp, -.5, z_range[1L]),
+    axis("B", y, -.5, yp, z_range[1L]),
+    axis("Z", zticks, -.5, -.5, zticks))
+  tick_labels <- rbind(
+    project(xp, -.57, z_range[1L]),
+    project(-.57, yp, z_range[1L]),
+    project(-.57, -.57, zticks))
+  ticks$label_u <- tick_labels$u
+  ticks$label_v <- tick_labels$v
+  axis_titles <- rbind(
+    cbind(project(0, -.79, z_range[1L]), axis = "A"),
+    cbind(project(-.79, 0, z_range[1L]), axis = "B"),
+    cbind(project(-.5, -.5, mean(z_range)), axis = "Z"))
+  axis_titles$u[3L] <- axis_titles$u[3L] - .23
+  floor <- project(xx[corners], yy[corners], z_range[1L])
   list(points = values[is.finite(values$z), , drop = FALSE], ticks = ticks,
     faces = if (is.null(faces)) NULL else faces[order(faces$depth, decreasing = TRUE), ],
-    zero = project(xx[corners], yy[corners], 0))
+    zero = project(xx[corners], yy[corners], 0), floor = floor, axis_titles = axis_titles)
 }
