@@ -1,0 +1,42 @@
+name: Synergy gallery and 3D surface regression
+on:
+  pull_request:
+    branches: [demo]
+    paths: ['R/synergy_gallery.R', 'R/synergy_studio.R', 'tests/synergy-*.R', '.github/workflows/synergy-gallery-qa.yml']
+  push:
+    branches: ['fix/synergy-surface-editorial']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.6.0'
+          use-public-rspm: true
+      - name: Surface geometry and missing-data regression
+        run: Rscript tests/synergy-surface-editorial.R
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: |
+            any::shiny
+            any::ggplot2@4.0.4
+            any::ggrepel
+            any::svglite
+            any::colourpicker
+            any::rhandsontable
+            any::readxl
+            any::writexl
+            any::patchwork
+            any::scales
+            any::jsonlite
+            any::viridisLite
+            any::drc
+            any::multcomp
+            any::shinytest2
+      - name: Chromium gallery navigation and rendering
+        run: Rscript tests/synergy-gallery-browser.R
