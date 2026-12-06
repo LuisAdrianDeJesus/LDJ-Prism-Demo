@@ -284,6 +284,25 @@ ldj_synergy_demo <- function(size=7L,scenario="generic") {
 
 ldj_synergy_ui <- function(id) {
   ns <- shiny::NS(id)
+  catalog <- ldj_synergy_gallery()
+  featured <- c("surface", "observed", "isobole", "raincloud", "pareto", "forest")
+  short_names <- c(surface = "Superficie 3D", observed = "Heatmap", isobole = "Isobolograma",
+    raincloud = "Raincloud", pareto = "Pareto", forest = "Forest plot")
+  glyphs <- c(surface = "cube", observed = "table", isobole = "chart-line", raincloud = "chart-area",
+    pareto = "chart-line", forest = "chart-bar", mono = "chart-line", conditional_a = "chart-line",
+    conditional_b = "chart-line", interaction = "th", bubble = "braille", dumbbell = "arrows-alt-h",
+    concordance = "exchange-alt", benefit = "check-circle", observed_expected = "chart-line",
+    bland_altman = "chart-area", upset = "object-group", marginal = "th-large", contour = "layer-group",
+    ridgeline = "chart-area", distribution = "chart-bar")
+  gallery_card <- function(key) {
+    name <- if (key %in% names(short_names)) unname(short_names[key]) else catalog[[key]][[1L]]
+    shiny::actionButton(ns(paste0("gallery_add_", key)), label = shiny::tagList(
+      shiny::tags$span(class = "ldj-card-icon", shiny::icon(unname(glyphs[key]))),
+      shiny::tags$span(class = "ldj-card-name", name),
+      shiny::tags$span(class = "ldj-card-description", catalog[[key]][[3L]])),
+      class = "ldj-gallery-card", title = paste("Agregar:", catalog[[key]][[1L]]),
+      `aria-label` = paste("Agregar", catalog[[key]][[1L]], "a la composición personalizada"))
+  }
   shiny::div(class = "ldj-synergy", shiny::h3("Synergy Studio"),
     shiny::textOutput(ns("provenance")),
     shiny::tabsetPanel(id=ns("views"),selected="Clasificación",
@@ -310,29 +329,31 @@ ldj_synergy_ui <- function(id) {
         shiny::selectInput(ns("unit"),"Unidad de presentación",c("nM","uM","mM","M")),
         shiny::helpText("La clasificación describe un exceso frente a la referencia. Loewe nativo es descriptivo. Su inferencia permanece ND. ZIP permanece experimental."),
         shiny::div(class = "ldj-gallery-entry",
+          shiny::tags$h4("Figure Studio"),
           shiny::tags$button(id = ns("gallery_toggle"), type = "button",
             class = "btn btn-primary ldj-gallery-toggle",
-            `aria-controls` = ns("figure_studio"), `aria-expanded` = "false",
-            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.open=!d.open;}", ns("figure_studio")),
-            shiny::icon("th"), paste0(" Ver ", length(ldj_synergy_gallery()), " gráficos y paneles")),
+            `aria-controls` = ns("gallery_more"), `aria-expanded` = "false",
+            onclick = sprintf("var d=document.getElementById('%s'); if(d){d.hidden=!d.hidden; this.setAttribute('aria-expanded',String(!d.hidden));}", ns("gallery_more")),
+            shiny::icon("th"), paste0(" Ver ", length(catalog), " gráficos y paneles")),
           shiny::tags$p(class = "ldj-gallery-hint",
-            "Superficie 3D, isobolas, mapas, raincloud, Pareto y más. Abre la galería para explorar o personalizar.")),
-        shiny::tags$details(id = ns("figure_studio"), class = "ldj-gallery-details",
-          ontoggle = sprintf("var b=document.getElementById('%s'); if(b){b.setAttribute('aria-expanded',String(this.open));}", ns("gallery_toggle")),
-          shiny::tags$summary("Figure Studio · configuración de gráficos"),
-          shiny::tags$details(class = "ldj-gallery-catalog", open = NA,
-            shiny::tags$summary(paste0("Catálogo de ", length(ldj_synergy_gallery()), " gráficos disponibles")),
-            shiny::tags$ul(lapply(ldj_synergy_gallery(), function(g)
-              shiny::tags$li(shiny::tags$strong(g[[1L]]), " — ", g[[3L]])))),
+            "Toca un gráfico para agregarlo a tu composición personalizada. Los ajustes de la plantilla anterior se conservan."),
+          shiny::div(class = "ldj-gallery-grid", lapply(featured, gallery_card)),
+          shiny::div(id = ns("gallery_more"), hidden = NA,
+            shiny::tags$h5("Más gráficos"),
+            shiny::div(class = "ldj-gallery-grid", lapply(setdiff(names(catalog), featured), gallery_card))),
+          shiny::textOutput(ns("gallery_selection_status")),
           shiny::conditionalPanel("input.template !== 'custom'", ns = ns,
-            shiny::helpText("Puedes explorar el catálogo sin cambiar la plantilla actual. Para elegir los gráficos de tu figura, abre una composición personalizada."),
-            shiny::actionButton(ns("gallery_customize"), "Crear composición personalizada", icon = shiny::icon("th-large"))),
+            shiny::actionButton(ns("gallery_customize"), "Abrir composición personalizada", icon = shiny::icon("th-large"))),
           shiny::conditionalPanel("input.template === 'custom'", ns = ns,
-            shiny::selectizeInput(ns("gallery_types"), "Gráficos en orden (máximo 12)",
-              stats::setNames(names(ldj_synergy_gallery()), vapply(ldj_synergy_gallery(), function(g)
+            shiny::selectizeInput(ns("gallery_types"), "Gráficos seleccionados (máximo 12)",
+              stats::setNames(names(catalog), vapply(catalog, function(g)
                 if (identical(g[[2L]], "Interaction surface")) "Superficie de interacción (3D Response Surface)" else g[[1L]], "")),
               selected = c("observed", "bubble", "conditional_a", "dumbbell"), multiple = TRUE,
               options = list(maxItems = 12)),
+            shiny::helpText("El selector permite quitar gráficos. Para secuencias duplicadas o diseños manuales, usa los ajustes avanzados."))),
+        shiny::tags$details(id = ns("figure_studio"), class = "ldj-gallery-details",
+          shiny::tags$summary(class = "btn btn-default ldj-gallery-settings", shiny::icon("cog"), " Ajustes avanzados de Figure Studio"),
+          shiny::conditionalPanel("input.template === 'custom'", ns = ns,
             shiny::textInput(ns("gallery_sequence"), "Secuencia de identificadores (permite duplicados)", "",
               placeholder = "observed@mapa,bubble@serie1,bubble@serie2"),
             shiny::textInput(ns("gallery_layout"), "Matriz de diseño opcional", "",
@@ -434,10 +455,20 @@ ldj_synergy_ui <- function(id) {
           .ldj-gallery-toggle { font-weight:600; white-space:normal; max-width:100%; min-height:44px; text-align:left; }
           .ldj-gallery-hint { margin:8px 0 0; font-size:13px; color:#344054; }
           .ldj-gallery-details { margin-bottom:12px; }
-          .ldj-gallery-details > summary, .ldj-gallery-catalog > summary { cursor:pointer; font-weight:600; padding:8px 0; }
-          .ldj-gallery-catalog ul { padding-left:22px; margin-bottom:12px; }
-          .ldj-gallery-catalog li { margin:5px 0; }
-          @media(max-width:767px) { .ldj-gallery-toggle { width:100%; } }
+          .ldj-gallery-entry h4 { margin:0 0 10px; font-weight:600; }
+          .ldj-gallery-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); gap:8px; margin:12px 0; }
+          .ldj-gallery-entry [hidden] { display:none !important; }
+          .ldj-gallery-card { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px;
+            min-width:0; min-height:112px; white-space:normal; padding:10px 7px; background:#fff; color:#173c50;
+            border:1px solid #bacdd6; border-radius:9px; text-align:center; box-shadow:0 1px 2px rgba(23,60,80,.08); }
+          .ldj-gallery-card:hover, .ldj-gallery-card:focus { color:#0b546d; background:#e3f1f6; border-color:#176b87; }
+          .ldj-gallery-card:focus-visible, .ldj-gallery-toggle:focus-visible, .ldj-gallery-settings:focus-visible { outline:3px solid #176b87; outline-offset:2px; }
+          .ldj-card-icon { font-size:23px; line-height:1.2; }
+          .ldj-card-name { font-size:14px; font-weight:600; }
+          .ldj-card-description { font-size:11px; line-height:1.25; color:#415465; overflow-wrap:anywhere; }
+          .ldj-gallery-settings { cursor:pointer; font-weight:600; white-space:normal; margin-bottom:10px; min-height:44px; text-align:left; }
+          @media(max-width:767px) { .ldj-gallery-toggle, .ldj-gallery-settings { width:100%; } .ldj-gallery-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+          @media(max-width:340px) { .ldj-gallery-grid { grid-template-columns:1fr; } }
           .ldj-preview { box-sizing:border-box; width:100%; max-width:100%; overflow:auto; min-width:0; max-height:78vh; background:#eef1f5; padding:8px; }
           .ldj-preview:fullscreen { max-height:none; width:100%; height:100%; }
           .ldj-preview .shiny-plot-output { width:100% !important; min-width:0; }
@@ -550,6 +581,54 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
     shiny::observeEvent(input$gallery_customize, {
       shiny::updateSelectInput(session, "template", selected = "custom")
     }, ignoreInit = TRUE)
+    gallery_instances <- shiny::reactive({
+      ldj_synergy_gallery_sequence(input$gallery_sequence %||% "", input$gallery_types %||% character())
+    })
+    output$gallery_selection_status <- shiny::renderText({
+      instances <- tryCatch(gallery_instances(), error = function(e) NULL)
+      if (is.null(instances)) return("Revisa la secuencia manual en ajustes avanzados.")
+      if (!identical(input$template, "custom")) return("Plantilla predefinida activa · las tarjetas abren tu composición personalizada.")
+      paste0(length(instances), " de 12 paneles seleccionados.")
+    })
+    add_gallery_panel <- function(key) {
+      instances <- tryCatch(gallery_instances(), error = function(e) NULL)
+      if (is.null(instances)) {
+        shiny::showNotification("Corrige la secuencia manual antes de agregar un gráfico.", type = "warning")
+        return()
+      }
+      if (key %in% unname(instances)) {
+        shiny::updateSelectInput(session, "template", selected = "custom")
+        shiny::showNotification("El gráfico ya está en tu composición personalizada.", type = "message")
+        return()
+      }
+      if (length(instances) >= 12L) {
+        shiny::showNotification("Máximo 12 paneles. Retira uno antes de agregar otro.", type = "warning")
+        return()
+      }
+      if (nzchar(trimws(input$gallery_layout %||% "")) || nzchar(trimws(input$panel_order %||% ""))) {
+        shiny::showNotification("Hay un diseño u orden manual. Ajústalo en Figure Studio antes de agregar paneles desde la galería.", type = "warning")
+        return()
+      }
+      sequence <- input$gallery_sequence %||% ""
+      if (nzchar(trimws(sequence))) {
+        instance <- paste0("gallery-", key)
+        while (instance %in% names(instances)) instance <- paste0(instance, "-1")
+        if (nchar(instance) > 40L) {
+          shiny::showNotification("Revisa los identificadores de la secuencia manual.", type = "warning")
+          return()
+        }
+        shiny::updateTextInput(session, "gallery_sequence", value = paste0(sequence, ",", key, "@", instance))
+      }
+      shiny::updateSelectizeInput(session, "gallery_types", selected = unique(c(unname(instances), key)))
+      shiny::updateSelectInput(session, "template", selected = "custom")
+      shiny::showNotification(paste("Panel agregado:", ldj_synergy_gallery()[[key]][[1L]]), type = "message")
+    }
+    for (key in names(ldj_synergy_gallery())) local({
+      chart_key <- key
+      shiny::observeEvent(input[[paste0("gallery_add_", chart_key)]], {
+        add_gallery_panel(chart_key)
+      }, ignoreInit = TRUE)
+    })
     teaching <- ldj_didactic_matrix()
     teaching_benefit <- function(d) {
       keys <- d[c("dose_A","dose_B","unit_A","unit_B","compound_A","compound_B","experiment_id")]
