@@ -326,6 +326,8 @@ ldj_synergy_ui <- function(id) {
           shiny::numericInput(ns("gallery_pairs"), "Pares en el dumbbell", 8, min = 1, max = 24),
           shiny::selectInput(ns("gallery_surface_z"), "Superficie · variable Z",
             c("Exceso (pp)" = "score", "Observada (%)" = "observed", "Esperada (%)" = "expected")),
+          shiny::selectInput(ns("gallery_surface_dose_scale"), "Superficie · escala de dosis",
+            c("Log10 · cero separado" = "log", "Lineal" = "linear"), selected = "log"),
           shiny::numericInput(ns("gallery_surface_theta"), "Superficie · rotación (°)", 38, min = -180, max = 180),
           shiny::numericInput(ns("gallery_surface_perspective"), "Superficie · perspectiva (0 = ortográfica)", 0, min = 0, max = .55, step = .05),
           shiny::numericInput(ns("gallery_surface_vertical"), "Superficie · altura relativa", .6, min = .2, max = 1.1, step = .05),
@@ -973,7 +975,7 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
         for (name in map_keys) styles[[key]][[paste0("map_", name)]] <- as.character(config[[name]])
       }
       if (identical(input$template, "custom")) {
-        controls <- c("gallery_surface_mesh", "gallery_surface_alpha", "gallery_surface_points", "gallery_surface_labels", "gallery_marginal_top", "gallery_marginal_right", "gallery_marginal_points", "gallery_density_height", "gallery_density_points", "gallery_density_alpha", "gallery_surface_perspective", "gallery_surface_vertical", "gallery_surface_theta", "gallery_surface_phi", "gallery_density_adjust", "gallery_isobole_effect", "gallery_isobole_window", "gallery_pairs", "gallery_surface_z", "gallery_comparator", "gallery_context", "gallery_marginal_field")
+        controls <- c("gallery_surface_dose_scale", "gallery_surface_mesh", "gallery_surface_alpha", "gallery_surface_points", "gallery_surface_labels", "gallery_marginal_top", "gallery_marginal_right", "gallery_marginal_points", "gallery_density_height", "gallery_density_points", "gallery_density_alpha", "gallery_surface_perspective", "gallery_surface_vertical", "gallery_surface_theta", "gallery_surface_phi", "gallery_density_adjust", "gallery_isobole_effect", "gallery_isobole_window", "gallery_pairs", "gallery_surface_z", "gallery_comparator", "gallery_context", "gallery_marginal_field")
         for (control in controls) {
           value <- input[[control]]
           if (!is.null(value) && length(value) == 1L) styles[[key]][[control]] <- as.character(value)
@@ -986,6 +988,7 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
         columns = input$figure_columns, order = input$panel_order, panels = panel_overrides(),
         gallery = list(types = as.list(input$gallery_types %||% character()),
           surface_z = input$gallery_surface_z %||% "score",
+          surface_dose_scale = input$gallery_surface_dose_scale %||% "log",
           surface_mesh = input$gallery_surface_mesh %||% 0.25,
           surface_alpha = input$gallery_surface_alpha %||% 0.75,
           surface_points = input$gallery_surface_points %||% 1,
@@ -1097,6 +1100,9 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
           heights <- gallery$heights %||% ""
           stopifnot(scalar_text(sequence), scalar_text(widths), scalar_text(heights))
           surface_z <- gallery$surface_z %||% "score"
+          surface_dose_scale <- gallery$surface_dose_scale %||% "linear"
+          stopifnot(isTRUE(surface_dose_scale %in% c("linear", "log")))
+          shiny::updateSelectInput(session, "gallery_surface_dose_scale", selected = surface_dose_scale)
           surface_mesh <- gallery$surface_mesh %||% 0.25
           stopifnot(valid_number(surface_mesh, 0.05, 2))
           shiny::updateNumericInput(session, "gallery_surface_mesh", value = surface_mesh)
@@ -1577,54 +1583,65 @@ ldj_synergy_server <- function(id,appearance,figure_size) {
             values <- matrix(NA_real_, length(x), length(y))
             field <- pref("gallery_surface_z", "score", choices = c("score", "observed", "expected"))
             values[cbind(match(grid$dose_A_M, x), match(grid$dose_B_M, y))] <- grid[[field]]
+            dose_scale <- pref("gallery_surface_dose_scale", "log", choices = c("linear", "log"))
             mesh <- ldj_synergy_surface(x, y, values,
               theta = pref("gallery_surface_theta", 38, c(-180, 180)), phi = pref("gallery_surface_phi", 28, c(5, 85)),
               perspective = pref("gallery_surface_perspective", 0, c(0, .55)),
-              vertical = pref("gallery_surface_vertical", .6, c(.2, 1.1)))
+              vertical = pref("gallery_surface_vertical", .6, c(.2, 1.1)), dose_scale = dose_scale)
             if (is.null(mesh) || is.null(mesh$faces)) return(nd("Sin rectángulos evaluables"))
             mesh$faces$face <- factor(mesh$faces$face, levels = unique(mesh$faces$face))
             ticks <- mesh$ticks
             doses <- ticks$axis != "Z"
             ticks$tick[doses] <- ldj_convert_concentration(ticks$tick[doses], "M", input$unit)
-            ticks$label <- paste(ticks$axis, format(signif(ticks$tick, 3), trim = TRUE))
+            ticks$label <- vapply(ticks$tick, function(v) format(signif(v, 3), trim = TRUE), "")
+            z_label <- switch(field, observed = "Observada (%)", expected = "Esperada (%)", "Exceso (pp)")
+            titles <- mesh$axis_titles
+            titles$label <- c(paste0("A (", input$unit, ")"), paste0("B (", input$unit, ")"), z_label)
+            score_limit <- max(1, abs(values[is.finite(values)]))
             groups <- split(seq_len(nrow(ticks)), ticks$axis)
-            limits <- c(A = suppressWarnings(as.numeric(cfg$ticks_x %||% 2)),
-              B = suppressWarnings(as.numeric(cfg$ticks_y %||% 2)), Z = 2)
+            limits <- c(A = suppressWarnings(as.numeric(cfg$ticks_x %||% 4)),
+              B = suppressWarnings(as.numeric(cfg$ticks_y %||% 4)), Z = 4)
             labels <- unlist(lapply(groups, function(idx) {
               n <- limits[as.character(ticks$axis[idx[1L]])]
               if (!is.finite(n) || n < 2) n <- 2
               thin_doses(idx, min(n, 6L))
             }), use.names = FALSE)
             labels <- ticks[labels, , drop = FALSE]
-            labels$label_v <- labels$v + ifelse(labels$axis == "Z", 1, -1) * .045 * diff(range(mesh$points$v))
-            labels$label_u <- labels$u + ifelse(labels$axis == "Z", -.10,
-              ifelse(labels$axis == "A", .045, -.045)) * diff(range(mesh$points$u))
             fill_scale <- if (field == "score")
-              ggplot2::scale_fill_gradient2(low = "#287FAE", mid = "#F5F2ED", high = "#6B1E58")
+              ggplot2::scale_fill_gradient2(low = "#287FAE", mid = "#F5F2ED", high = "#6B1E58",
+                midpoint = 0, limits = c(-score_limit, score_limit))
               else ggplot2::scale_fill_gradient(low = "#F5F2ED", high = ldj_series_colors(state, "Inhibición")[[1L]])
             if (numeric_style$surface_palette == "viridis") fill_scale <- ggplot2::scale_fill_viridis_c()
             if (numeric_style$surface_palette == "indigo") fill_scale <- if (field == "score")
-              ggplot2::scale_fill_gradient2(low = "#3A4E92", mid = "#F8F3EC", high = "#BC4C46") else
+              ggplot2::scale_fill_gradient2(low = "#3A4E92", mid = "#F8F3EC", high = "#BC4C46",
+                midpoint = 0, limits = c(-score_limit, score_limit)) else
               ggplot2::scale_fill_gradient(low = "#F8F3EC", high = "#BC4C46")
             ggplot2::ggplot() +
+              ggplot2::geom_polygon(data = mesh$floor, ggplot2::aes(u, v),
+                fill = "#F5F6F7", colour = "#AAB4BD", linewidth = .35) +
+              (if (field == "score") ggplot2::geom_path(data = mesh$zero, ggplot2::aes(u, v),
+                colour = "#536475", linewidth = .4, linetype = 3) else NULL) +
               ggplot2::geom_polygon(data = mesh$faces, ggplot2::aes(u, v, group = face, fill = fill),
                 colour = style$axis, linewidth = pref("gallery_surface_mesh", .25, c(.05, 2)),
                 alpha = pref("gallery_surface_alpha", .75, c(.15, 1))) +
-              ggplot2::geom_path(data = mesh$zero, ggplot2::aes(u, v), colour = "#536475",
-                linewidth = .5, linetype = 3) +
               ggplot2::geom_point(data = mesh$points, ggplot2::aes(u, v), colour = style$axis,
                 size = pref("gallery_surface_points", 1, c(.3, 5))) +
               ggplot2::geom_path(data = ticks, ggplot2::aes(u, v, group = axis), colour = style$axis) +
               ggplot2::geom_text(data = labels, ggplot2::aes(label_u, label_v, label = label),
                 colour = style$text, size = pref("gallery_surface_labels", 3.2, c(2, 6)),
                 vjust = .5, check_overlap = TRUE) +
+              ggplot2::geom_text(data = titles, ggplot2::aes(u, v, label = label),
+                colour = style$text, size = pref("gallery_surface_labels", 3.2, c(2, 6)), fontface = "bold") +
               fill_scale +
               ggplot2::coord_equal(clip = "off", expand = TRUE) + ggplot2::labs(title = "Superficie de interacción",
                 subtitle = paste0("A: ", grid$compound_A[1L], " / B: ", grid$compound_B[1L],
-                  " (", input$unit, ") · ", as.character(grid$context[1L])),
-                fill = switch(field, observed = "Observada (%)", expected = "Esperada (%)", "Exceso (pp)")) + theme +
+                  " · ", as.character(grid$context[1L])),
+                caption = paste(if (dose_scale == "log") "Dosis log10; cero separado." else "Dosis lineales.",
+                  "Facetas entre vértices evaluables; sin extrapolación."), fill = z_label) + theme +
               ggplot2::theme(axis.title = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
-                axis.ticks = ggplot2::element_blank(), axis.line = ggplot2::element_blank())
+                axis.ticks = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
+                panel.grid = ggplot2::element_blank(), plot.caption = ggplot2::element_text(hjust = 0, size = 7),
+                plot.margin = ggplot2::margin(6, 12, 8, 12))
           },
           isobole = {
             grid <- context_grid(pref("gallery_context", selected_context))
